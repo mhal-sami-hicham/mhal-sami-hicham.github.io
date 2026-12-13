@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>إدارة المحل</title>
+<style>
+*{box-sizing:border-box}
+body{font-family:sans-serif;max-width:480px;margin:auto;padding:14px;background:#faf7fa;color:#2b1830}
+input,button{font:inherit;width:100%;padding:11px;margin:5px 0;border:1px solid #bbb;border-radius:8px}
+button{background:#6d2b5e;color:#fff;border:0}
+#msg{position:sticky;top:0;background:#fff3c4;padding:10px}
+.item{display:flex;gap:8px;align-items:center;border-top:1px solid #ddd;padding:8px 0}
+.item img{width:56px;height:70px;object-fit:cover}
+.item span{flex:1}
+.item button{width:auto;padding:8px}
+</style>
+</head>
+<body>
+<div id="msg">دخل المعلومات ديال GitHub مرة وحدة.</div>
+<details id="set"><summary>الإعدادات</summary>
+<input id="user" placeholder="سمية الحساب ف GitHub" dir="ltr">
+<input id="repo" placeholder="سمية الريبو" dir="ltr">
+<input id="token" type="password" placeholder="Token" dir="ltr">
+<button id="save">حفظ</button></details>
+<h2>زيد سلعة جديدة</h2>
+<input id="photo" type="file" accept="image/*">
+<input id="name" placeholder="سمية السلعة">
+<input id="price" type="number" placeholder="الثمن (اختياري)">
+<input id="sale" type="number" placeholder="ثمن التخفيض (إلا كان)">
+<button id="add">نشر</button>
+<h2>السلعة لي كاينة</h2>
+<div id="list"></div>
+<script>
+const $=id=>document.getElementById(id);
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+['user','repo','token'].forEach(k=>$(k).value=get(k));
+if(!$('user').value&&location.hostname.endsWith('.github.io')){
+  $('user').value=location.hostname.split('.')[0];
+  const f=location.pathname.split('/')[1];
+  $('repo').value=f&&!f.includes('.html')?f:location.hostname;
+}
+const say=t=>$('msg').textContent=t;
+async function api(path,method='GET',body){
+  const r=await fetch(`https://api.github.com/repos/${$('user').value.trim()}/${$('repo').value.trim()}/contents/${path}`,
+    {method,cache:'no-store',headers:{Authorization:'Bearer '+$('token').value.trim(),Accept:'application/vnd.github+json'},body:body&&JSON.stringify(body)});
+  if(!r.ok)throw new Error('خطأ '+r.status+': تأكد من الحساب والريبو والتوكن');
+  return r.json();
+}
+const enc=s=>{let b='';new TextEncoder().encode(s).forEach(x=>b+=String.fromCharCode(x));return btoa(b)};
+const dec=s=>new TextDecoder().decode(Uint8Array.from(atob(s.replace(/\n/g,'')),c=>c.charCodeAt(0)));
+async function load(){const f=await api('products.json');return{items:JSON.parse(dec(f.content)),sha:f.sha}}
+async function change(fn){
+  const{items,sha}=await load();const next=fn(items);
+  await api('products.json','PUT',{message:'update',content:enc(JSON.stringify(next,null,1)),sha});
+  draw(next);say('تم. التغيير كيبان ف الموقع من بعد دقيقة تقريبا.');
+}
+function draw(items){
+  $('list').textContent='';
+  items.forEach(p=>{
+    const d=document.createElement('div');d.className='item';
+    const i=new Image();i.src=p.image;
+    const s=document.createElement('span');s.textContent=p.name+(p.sale?' (تخفيض '+p.sale+')':'');
+    const t=document.createElement('button');t.textContent='تخفيض';
+    t.onclick=()=>{const v=prompt('ثمن التخفيض (خليه خاوي باش تحيدو)',p.sale||'');if(v!==null)run(()=>change(a=>a.map(x=>x.image===p.image?{...x,sale:v.trim()}:x)))};
+    const x=document.createElement('button');x.textContent='مسح';
+    x.onclick=()=>{if(confirm('تمسح '+p.name+'؟'))run(()=>change(a=>a.filter(y=>y.image!==p.image)))};
+    d.append(i,s,t,x);$('list').append(d);
+  });
+}
+async function run(fn){say('تسنى شوية...');try{await fn()}catch(e){say(e.message)}}
+async function shrink(file){
+  const b=await createImageBitmap(file),k=Math.min(1,1000/Math.max(b.width,b.height)),c=document.createElement('canvas');
+  c.width=b.width*k;c.height=b.height*k;c.getContext('2d').drawImage(b,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.8).split(',')[1];
+}
+$('add').onclick=async()=>{
+  const file=$('photo').files[0],name=$('name').value.trim();
+  if(!file||!name)return say('خاصك الصورة والسمية.');
+  $('add').disabled=true;
+  await run(async()=>{
+    const image='images/'+Date.now()+'.jpg';
+    await api(image,'PUT',{message:'photo',content:await shrink(file)});
+    await change(a=>[{name,price:$('price').value,sale:$('sale').value,image},...a]);
+    ['photo','name','price','sale'].forEach(k=>$(k).value='');
+  });
+  $('add').disabled=false;
+};
+const start=()=>run(async()=>{draw((await load()).items);say('مزيان، راك متصل.')});
+$('save').onclick=()=>{try{['user','repo','token'].forEach(k=>localStorage.setItem(k,$(k).value.trim()))}catch(e){}start()};
+if($('token').value)start();else $('set').open=true;
+</script>
+</body>
+</html>
